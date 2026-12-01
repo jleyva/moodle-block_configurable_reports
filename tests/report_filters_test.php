@@ -175,6 +175,72 @@ final class report_filters_test extends advanced_testcase {
     }
 
     /**
+     * The course field filter only offers the values of the courses the report conditions select.
+     */
+    public function test_course_field_options(): void {
+        global $CFG;
+
+        require_once($CFG->libdir . '/formslib.php');
+        require_once($CFG->dirroot . '/blocks/configurable_reports/reports/courses/report.class.php');
+
+        $this->getDataGenerator()->create_course(['shortname' => 'crshown']);
+        $this->getDataGenerator()->create_course(['shortname' => 'crhidden', 'visible' => 0]);
+
+        $components = [
+            'conditions' => [
+                'elements' => [
+                    [
+                        'id' => 'c1',
+                        'pluginname' => 'ccoursefield',
+                        'formdata' => (object) ['field' => 'shortname', 'operator' => '=', 'value' => 'crshown'],
+                    ],
+                ],
+                'config' => (object) ['conditionexpr' => 'c1'],
+            ],
+        ];
+        $report = (object) ['id' => 0, 'type' => 'courses', 'components' => cr_serialize($components),
+            'courseid' => SITEID, 'remote' => 0];
+        $classname = cr_require_component_plugin('filters', 'fcoursefield');
+        $filter = new $classname($report);
+
+        $mform = new \MoodleQuickForm('filters', 'post', '');
+        $filter->print_filter($mform, (object) ['field' => 'shortname']);
+
+        $options = [];
+        foreach ($mform->getElement('filter_fcoursefield_shortname')->_options as $option) {
+            $options[] = $option['text'];
+        }
+        $this->assertContains('crshown', $options);
+        $this->assertNotContains('crhidden', $options);
+    }
+
+    /**
+     * The user and course filters of a SQL report offer every user and course, without binding all their ids.
+     */
+    public function test_sql_report_filter_options(): void {
+        global $CFG;
+
+        require_once($CFG->libdir . '/formslib.php');
+        require_once($CFG->dirroot . '/blocks/configurable_reports/reports/sql/report.class.php');
+
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Ada', 'lastname' => 'Lovelace']);
+        $deleted = $this->getDataGenerator()->create_user();
+        delete_user($deleted);
+        $course = $this->getDataGenerator()->create_course(['fullname' => 'Engines']);
+
+        $mform = new \MoodleQuickForm('filters', 'post', '');
+        $this->filter('users', 'sql')->print_filter($mform);
+        $this->filter('courses', 'sql')->print_filter($mform);
+
+        $userids = array_column(array_column($mform->getElement('filter_users')->_options, 'attr'), 'value');
+        $this->assertContains((int) $user->id, $userids);
+        $this->assertNotContains((int) $deleted->id, $userids);
+
+        $courseids = array_column(array_column($mform->getElement('filter_courses')->_options, 'attr'), 'value');
+        $this->assertContains((int) $course->id, $courseids);
+    }
+
+    /**
      * User field search filter keeps the users with the selected value, in a user column or a custom profile field.
      */
     public function test_user_field_search(): void {
